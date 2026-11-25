@@ -54,6 +54,8 @@ fi
 unset WTREE_BIN
 ```
 
+Both integrations enable Tab completion for existing worktree names and their checked-out branches. For zsh, initialize the completion system with `autoload -Uz compinit; compinit` before evaluating the integration. Reload your shell configuration after rebuilding wtree to activate completion.
+
 **How it works:** navigation commands (`wtree <ref>`, `wtree --root`) print only the target path to stdout. The shell function captures that output and calls `cd`. All other output (branch names, status messages) goes to stderr and displays in your terminal normally. Non-navigation commands (`--list`, `--delete`, etc.) bypass the wrapper and run directly.
 
 ## Configuration
@@ -121,12 +123,16 @@ If you use the default in-project base dir, add `.wtree/` to your repository’s
 wtree <ref> [branch] [base_branch]
 ```
 
+For an existing worktree, pass either its name or its exact checked-out branch, including branches containing `/`. A worktree name takes precedence over a matching branch. If multiple managed worktrees use the same branch, use the worktree name to disambiguate. Branch aliases apply only when no additional positional arguments are supplied.
+
 If `ticket_prefix` is configured and `<ref>` starts with one of its prefixes, the branch name is derived automatically. Otherwise `[branch]` is required.
 
 ```bash
 wtree AB-1234                        # auto-derives branch from ticket number
 wtree feature-x my-feature-branch    # explicit branch
 wtree feature-x my-branch develop    # explicit branch and base branch
+wtree my-feature-branch              # navigate to existing feature-x by branch
+wtree feat/my-feature                # navigate by an existing slash-containing branch
 ```
 
 ### List worktrees

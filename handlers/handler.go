@@ -19,6 +19,7 @@ type Options struct {
 type HandlerType string
 
 const (
+	HandlerTypeComplete   HandlerType = "complete"
 	HandlerTypeCreate     HandlerType = "create"
 	HandlerTypeList       HandlerType = "list"
 	HandlerTypeDelete     HandlerType = "delete"
@@ -30,6 +31,7 @@ const (
 )
 
 var operationFactories = map[HandlerType]operations.OperationServiceFactory{
+	HandlerTypeComplete:   operations.NewCompleteService,
 	HandlerTypeCreate:     operations.NewCreateService,
 	HandlerTypeList:       operations.NewListService,
 	HandlerTypeDelete:     operations.NewDeleteService,
@@ -64,10 +66,11 @@ func NewHandler(opts Options) *Handler {
 	h := &Handler{ui: ui, version: opts.Version}
 
 	options := operations.ServiceOptions{
-		Version:        opts.Version,
-		UI:             h.ui,
-		ManagerFactory: h.newManager,
-		HookRunner:     h.runHook,
+		Version:                  opts.Version,
+		UI:                       h.ui,
+		ManagerFactory:           h.newManager,
+		CompletionManagerFactory: h.newCompletionManager,
+		HookRunner:               h.runHook,
 	}
 
 	operationHandlers := make(map[HandlerType]operations.OperationService)
@@ -125,4 +128,20 @@ func (h *Handler) runHook(script string, args ...string) error {
 	cmd.Stdout = h.ui.Err()
 	cmd.Stderr = h.ui.Err()
 	return cmd.Run()
+}
+
+// newCompletionManager reads configuration without registering a new project.
+func (h *Handler) newCompletionManager() (*wtreepkg.Manager, error) {
+	projectDir, err := gitpkg.FindRoot()
+	if err != nil {
+		return nil, err
+	}
+	cfg, found, err := config.FindProjectConfig(projectDir)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		cfg = config.DefaultProjectConfig(projectDir)
+	}
+	return wtreepkg.NewAt(wtreepkg.Config{BaseDir: cfg.EffectiveBaseDir()}, projectDir), nil
 }

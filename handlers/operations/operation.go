@@ -6,8 +6,9 @@ type ServiceOptions struct {
 	Version string
 	UI      *wtreepkg.UI
 
-	ManagerFactory func() (*wtreepkg.Manager, error)
-	HookRunner     func(script string, args ...string) error
+	CompletionManagerFactory func() (*wtreepkg.Manager, error)
+	ManagerFactory           func() (*wtreepkg.Manager, error)
+	HookRunner               func(script string, args ...string) error
 }
 
 type ServiceArgs struct {
