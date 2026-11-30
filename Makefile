@@ -4,12 +4,17 @@ VERSION_CMD := go run ./version/cmd
 BUMP    ?= patch
 
 INSTALL_DIR ?= /usr/local/bin
+DEV_BUILD_OUTPUT ?= $(HOME)/.local/bin/$(BINARY)
 
-.PHONY: build lint audit test clean release
+.PHONY: build dev-build lint audit test clean release
 
 build:
 	mkdir -p $(BUILD_DIR)
 	go build -ldflags "-X github.com/sfate/wtree/version.Value=$$($(VERSION_CMD) get)" -o $(BUILD_DIR)/$(BINARY) .
+
+dev-build: build
+	mkdir -p "$(dir $(DEV_BUILD_OUTPUT))"
+	ln -sf "$(abspath $(BUILD_DIR)/$(BINARY))" "$(DEV_BUILD_OUTPUT)"
 
 test:
 	go test ./...

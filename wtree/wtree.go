@@ -104,6 +104,14 @@ func (m *Manager) List() ([]WorktreeEntry, error) {
 		ref := de.Name()
 		wtDir := filepath.Join(wpd, ref)
 
+		registered, err := m.git.WorktreeRegistered(m.projectDir, wtDir)
+		if err != nil {
+			return nil, err
+		}
+		if !registered {
+			continue
+		}
+
 		branch, err := m.git.CurrentBranch(wtDir)
 		if err != nil || branch == "" {
 			continue
@@ -124,6 +132,8 @@ func (m *Manager) List() ([]WorktreeEntry, error) {
 
 // Create creates (or navigates to an existing) worktree for the given ref.
 //
+// With no branch or baseBranch, ref may also be the exact branch of an existing
+// managed worktree. An existing worktree name takes precedence over a branch.
 // If branch is empty, the manager attempts to derive one from the ref using
 // TicketPrefixes/BranchPrefix. Missing local branches are created from
 // origin/<branch> when that remote branch exists; otherwise baseBranch is used,
@@ -132,6 +142,12 @@ func (m *Manager) List() ([]WorktreeEntry, error) {
 // Returns the worktree directory path, whether the worktree already existed,
 // and any error.
 func (m *Manager) Create(ref, branch, baseBranch string) (dir string, existed bool, err error) {
+	if branch == "" && baseBranch == "" {
+		ref, err = m.resolveNavigationRef(ref)
+		if err != nil {
+			return "", false, err
+		}
+	}
 	if err := validateRef(ref); err != nil {
 		return "", false, err
 	}
@@ -211,6 +227,45 @@ func (m *Manager) Create(ref, branch, baseBranch string) (dir string, existed bo
 		}
 	}
 	return wtDir, false, nil
+}
+
+// resolveNavigationRef maps an exact branch alias to a managed worktree name.
+func (m *Manager) resolveNavigationRef(ref string) (string, error) {
+	if validateRef(ref) == nil {
+		wtDir := m.worktreeDir(ref)
+		registered, err := m.git.WorktreeRegistered(m.projectDir, wtDir)
+		if err != nil {
+			return "", err
+		}
+		if registered {
+			return ref, nil
+		}
+		if _, err := os.Stat(wtDir); err == nil {
+			return ref, nil
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
+	}
+
+	entries, err := m.List()
+	if err != nil {
+		return "", err
+	}
+	var matches []string
+	for _, entry := range entries {
+		if entry.Branch == ref {
+			matches = append(matches, entry.Ref)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return ref, nil
+	case 1:
+		return matches[0], nil
+	default:
+		sort.Strings(matches)
+		return "", fmt.Errorf("branch %q matches multiple worktrees: %s; use a worktree name", ref, strings.Join(matches, ", "))
+	}
 }
 
 // Delete removes the worktree identified by ref.

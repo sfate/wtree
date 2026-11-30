@@ -13,6 +13,8 @@ import (
 )
 
 type fakeGitClient struct {
+	currentBranches map[string]string
+	registeredPaths map[string]bool
 	branches        map[string]bool
 	remoteBranches  map[string]bool
 	findBranch      map[string]string
@@ -29,7 +31,7 @@ type fakeGitClient struct {
 }
 
 func (f *fakeGitClient) CurrentBranch(dir string) (string, error) {
-	return "", nil
+	return f.currentBranches[dir], nil
 }
 
 func (f *fakeGitClient) LastCommitTime(dir, branch string) (time.Time, error) {
@@ -71,7 +73,7 @@ func (f *fakeGitClient) EnsureBranch(dir, branch, baseBranch string) error {
 }
 
 func (f *fakeGitClient) WorktreeRegistered(projectDir, worktreeDir string) (bool, error) {
-	return false, nil
+	return f.registeredPaths[worktreeDir], nil
 }
 
 func (f *fakeGitClient) WorktreeDirty(worktreeDir string) (bool, error) {
@@ -449,4 +451,80 @@ func (f *branchExistsErrorGit) WorktreeRegistered(projectDir, worktreeDir string
 
 func (f *branchExistsErrorGit) EnsureBranch(dir, branch, baseBranch string) error {
 	return fmt.Errorf("unexpected ensure call")
+}
+
+func TestCreateNavigatesByExistingBranch(t *testing.T) {
+	for _, branch := range []string{"feature-name", "feature/name"} {
+		t.Run(branch, func(t *testing.T) {
+			baseDir := t.TempDir()
+			target := filepath.Join(baseDir, "ticket")
+			require.NoError(t, os.Mkdir(target, 0o755))
+			gitClient := &fakeGitClient{currentBranches: map[string]string{target: branch}, registeredPaths: map[string]bool{target: true}}
+			var hookRef string
+			m := NewManager(t.TempDir(), Config{BaseDir: baseDir, PostNavigation: func(ref, projectName, dir string) error {
+				hookRef = ref
+				require.Equal(t, target, dir)
+				return nil
+			}}, ManagerDeps{Git: gitClient})
+			dir, existed, err := m.Create(branch, "", "")
+			require.NoError(t, err)
+			require.True(t, existed)
+			require.Equal(t, target, dir)
+			require.Equal(t, "ticket", hookRef)
+			require.Empty(t, gitClient.ensureBranch)
+		})
+	}
+}
+
+func TestCreateBranchAliasResolution(t *testing.T) {
+	tests := []struct {
+		name, input, explicitBranch, expectedRef, errorText string
+		registered                                          bool
+		duplicate                                           bool
+	}{
+		{name: "name wins", input: "ticket", expectedRef: "ticket", registered: true},
+		{name: "ambiguous branch", input: "shared", errorText: `branch "shared" matches multiple worktrees: other, ticket`, registered: true, duplicate: true},
+		{name: "unregistered branch ignored", input: "shared", errorText: "[branch] is required"},
+		{name: "unregistered name wins", input: "ticket", errorText: "worktree path exists but is not registered"},
+		{name: "explicit creation unchanged", input: "shared", explicitBranch: "new-branch", expectedRef: "shared", registered: true},
+		{name: "prefix is not a match", input: "sha", errorText: "[branch] is required", registered: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			baseDir := t.TempDir()
+			target := filepath.Join(baseDir, "ticket")
+			other := filepath.Join(baseDir, "other")
+			require.NoError(t, os.Mkdir(target, 0o755))
+			require.NoError(t, os.Mkdir(other, 0o755))
+			otherBranch := "ticket"
+			if tt.duplicate {
+				otherBranch = "shared"
+			}
+			gitClient := &fakeGitClient{currentBranches: map[string]string{target: "shared", other: otherBranch}, registeredPaths: map[string]bool{target: tt.registered, other: true}}
+			m := NewManager(t.TempDir(), Config{BaseDir: baseDir}, ManagerDeps{Git: gitClient})
+			dir, _, err := m.Create(tt.input, tt.explicitBranch, "")
+			if tt.errorText != "" {
+				require.ErrorContains(t, err, tt.errorText)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, filepath.Join(baseDir, tt.expectedRef), dir)
+		})
+	}
+}
+
+func TestListIncludesOnlyRegisteredWorktrees(t *testing.T) {
+	baseDir := t.TempDir()
+	registered := filepath.Join(baseDir, "registered")
+	unrelated := filepath.Join(baseDir, "unrelated")
+	require.NoError(t, os.Mkdir(registered, 0o755))
+	require.NoError(t, os.Mkdir(unrelated, 0o755))
+	m := NewManager(t.TempDir(), Config{BaseDir: baseDir}, ManagerDeps{Git: &fakeGitClient{
+		currentBranches: map[string]string{registered: "feature/registered", unrelated: "main"},
+		registeredPaths: map[string]bool{registered: true},
+	}})
+	entries, err := m.List()
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "registered", entries[0].Ref)
 }

@@ -1,7 +1,7 @@
 
 function wtree() {
   case "$1" in
-    --shell-init|-h|--help|--list|--delete|--clean|--clear|--clean-stale|--version|-v)
+    --complete|--shell-init|-h|--help|--list|--delete|--clean|--clear|--clean-stale|--version|-v)
       command wtree "$@"
       ;;
     *)
@@ -18,3 +18,18 @@ function wtree() {
       ;;
   esac
 }
+
+_wtree_complete() {
+  local -a candidates
+  [[ $CURRENT -eq 2 ]] || return 0
+  if [[ "${words[CURRENT]}" == -* ]]; then
+    candidates=(--help --list --delete --clean --clean-stale --root --version --shell-init)
+  else
+    candidates=("${(@f)$(command wtree --complete 2>/dev/null)}")
+  fi
+  (( ${#candidates} )) && compadd -- "${candidates[@]}"
+  return 0
+}
+if (( $+functions[compdef] )); then
+  compdef _wtree_complete wtree
+fi

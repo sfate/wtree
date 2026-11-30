@@ -12,6 +12,7 @@ import (
 )
 
 type rootArgs struct {
+	Complete   bool   `arg:"--complete" help:"Print existing worktree names and branches for shell completion"`
 	ShellInit  string `arg:"--shell-init" placeholder:"SHELL" help:"Print shell integration for a shell (zsh, bash)"`
 	List       bool   `arg:"--list" help:"List worktrees for the current project"`
 	DeleteRef  string `arg:"--delete" placeholder:"REF" help:"Delete a worktree by ref"`
@@ -128,6 +129,8 @@ func (c *Command) Execute() error {
 func (a *App) runParsedArgs(args *rootArgs) error {
 	var handlerType handlers.HandlerType
 	switch {
+	case args.Complete:
+		handlerType = handlers.HandlerTypeComplete
 	case args.ShellInit != "":
 		handlerType = handlers.HandlerTypeShellInit
 	case args.List:
